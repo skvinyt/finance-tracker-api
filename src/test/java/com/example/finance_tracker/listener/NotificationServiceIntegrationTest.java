@@ -1,14 +1,21 @@
 package com.example.finance_tracker.listener;
 
 import java.math.BigDecimal;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
+import com.example.finance_tracker.client.NotificationClient;
 import com.example.finance_tracker.event.TransferCompletedEvent;
 
 @SpringBootTest
@@ -17,16 +24,23 @@ class NotificationServiceIntegrationTest {
     @Autowired
     private ApplicationEventPublisher eventPublisher;
 
+    @MockitoBean
+    private NotificationClient notificationClient;
+
     @Test
     void shouldProcessEventAsynchronously() {
-        // Публикуем событие (эмулируем то, что делает TransferService)
-        eventPublisher.publishEvent(new TransferCompletedEvent(1L, 2L, new BigDecimal("100.00")));
+        AtomicReference<String> handlerThread = new AtomicReference<>();
+        doAnswer(invocation -> {
+            handlerThread.set(Thread.currentThread().getName());
+            return null;
+        }).when(notificationClient).sendNotification(any(TransferCompletedEvent.class));
 
-        // Ждём до 5 секунд, пока условие не выполнится
-        // В реальном проекте здесь была бы проверка флага в БД или использование CountDownLatch
-        // Сейчас мы просто даем время асинхронному потоку выполнить Thread.sleep(3000)
-        await().atMost(5, TimeUnit.SECONDS).until(() -> true);
-        
-        System.out.println("Тест завершен. Асинхронный поток отработал.");
+        TransferCompletedEvent event = new TransferCompletedEvent(1L, 2L, new BigDecimal("100.00"));
+        eventPublisher.publishEvent(event);
+
+        await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> {
+            verify(notificationClient).sendNotification(event);
+            assertThat(handlerThread.get()).startsWith("Async-Notification-");
+        });
     }
 }

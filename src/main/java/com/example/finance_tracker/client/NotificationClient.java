@@ -13,10 +13,8 @@ public class NotificationClient {
     private static final Logger log = LoggerFactory.getLogger(NotificationClient.class);
     private final RestClient restClient;
 
-    public NotificationClient() {
-        this.restClient = RestClient.builder()
-                .baseUrl("http://localhost:8081")
-                .build();
+    public NotificationClient(RestClient restClient) {
+        this.restClient = restClient;
     }
 
     @CircuitBreaker(name = "notificationService", fallbackMethod = "fallbackSendNotification")
@@ -30,10 +28,8 @@ public class NotificationClient {
         log.info("HTTP-запрос в notification-service выполнен успешно");
     }
 
-    // Этот метод будет вызван, если sendNotification выбросит исключение (сервис недоступен)
+    // Вызывается, если sendNotification выбросил исключение (сервис недоступен или ответил ошибкой)
     private void fallbackSendNotification(TransferCompletedEvent event, Exception e) {
-        log.error("⚠️ Notification-service недоступен! Уведомление не отправлено. Причина: {}", e.getMessage());
-        // Здесь можно сохранить уведомление в БД, чтобы отправить его позже
-        // Но для пет-проекта достаточно просто залогировать ошибку.
+        log.error("Notification-service недоступен! Уведомление не отправлено. Причина: {}", e.getMessage());
     }
 }

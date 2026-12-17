@@ -12,6 +12,9 @@ import com.example.finance_tracker.entity.Account;
 import com.example.finance_tracker.entity.Transaction;
 import com.example.finance_tracker.entity.TransactionType;
 import com.example.finance_tracker.event.TransferCompletedEvent;
+import com.example.finance_tracker.exception.AccountNotFoundException;
+import com.example.finance_tracker.exception.InsufficientFundsException;
+import com.example.finance_tracker.exception.InvalidTransferException;
 import com.example.finance_tracker.repository.AccountRepository;
 import com.example.finance_tracker.repository.TransactionRepository;
 
@@ -32,37 +35,32 @@ public class TransferService {
 
     @Transactional
     public void transfer(TransferRequest request) {
-        // 1. Проверка суммы
-        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("Сумма перевода должна быть больше нуля");
-        }
+        validateRequest(request);
 
-        // 2. Защита от deadlock: блокируем счета в порядке возрастания ID
+        // Защита от deadlock: блокируем счета в порядке возрастания ID
         Long firstId = Math.min(request.getFromAccountId(), request.getToAccountId());
         Long secondId = Math.max(request.getFromAccountId(), request.getToAccountId());
 
         Account firstLocked = accountRepository.findByIdWithLock(firstId)
-                .orElseThrow(() -> new RuntimeException("Счет не найден: " + firstId));
+                .orElseThrow(() -> new AccountNotFoundException(firstId));
         Account secondLocked = accountRepository.findByIdWithLock(secondId)
-                .orElseThrow(() -> new RuntimeException("Счет не найден: " + secondId));
+                .orElseThrow(() -> new AccountNotFoundException(secondId));
 
         Account fromAccount = firstLocked.getId().equals(request.getFromAccountId()) ? firstLocked : secondLocked;
         Account toAccount = firstLocked.getId().equals(request.getToAccountId()) ? firstLocked : secondLocked;
 
-        // 3. Проверка баланса
-        if (fromAccount.getBalance().compareTo(request.getAmount()) < 0) {
-            throw new RuntimeException("Недостаточно средств на счете " + fromAccount.getId());
+        if (!fromAccount.getCurrency().equals(toAccount.getCurrency())) {
+            throw new InvalidTransferException("Валюты счетов должны совпадать");
         }
 
-        // 4. Обновление баланса
+        if (fromAccount.getBalance().compareTo(request.getAmount()) < 0) {
+            throw new InsufficientFundsException(fromAccount.getId());
+        }
+
+        // Сущности управляемые: изменения будут записаны при flush/commit
         fromAccount.setBalance(fromAccount.getBalance().subtract(request.getAmount()));
         toAccount.setBalance(toAccount.getBalance().add(request.getAmount()));
 
-        // 5. Сохранение счетов
-        accountRepository.save(fromAccount);
-        accountRepository.save(toAccount);
-
-        // 6. Запись транзакции расхода (для отправителя)
         Transaction expense = new Transaction();
         expense.setAccount(fromAccount);
         expense.setAmount(request.getAmount());
@@ -72,7 +70,6 @@ public class TransferService {
         expense.setCreatedAt(OffsetDateTime.now());
         transactionRepository.save(expense);
 
-        // 7. Запись транзакции дохода (для получателя)
         Transaction income = new Transaction();
         income.setAccount(toAccount);
         income.setAmount(request.getAmount());
@@ -82,12 +79,29 @@ public class TransferService {
         income.setCreatedAt(OffsetDateTime.now());
         transactionRepository.save(income);
 
-        // 8. Публикация события для асинхронной обработки
-        // (Слушатель получит это событие и выполнит свою работу в фоне)
+        // Слушатель с AFTER_COMMIT отправит уведомление только после успешного коммита
         eventPublisher.publishEvent(new TransferCompletedEvent(
                 fromAccount.getId(),
                 toAccount.getId(),
                 request.getAmount()
         ));
+    }
+
+    private void validateRequest(TransferRequest request) {
+        if (request == null) {
+            throw new InvalidTransferException("Запрос на перевод обязателен");
+        }
+        if (request.getFromAccountId() == null || request.getToAccountId() == null) {
+            throw new InvalidTransferException("Идентификаторы счетов обязательны");
+        }
+        if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidTransferException("Сумма перевода должна быть больше нуля");
+        }
+        if (request.getFromAccountId().equals(request.getToAccountId())) {
+            throw new InvalidTransferException("Счета должны различаться");
+        }
+        if (request.getAmount().stripTrailingZeros().scale() > 4) {
+            throw new InvalidTransferException("Сумма должна иметь не более 4 знаков после запятой");
+        }
     }
 }

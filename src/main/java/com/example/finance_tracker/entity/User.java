@@ -7,6 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
 @Entity
@@ -28,6 +29,12 @@ public class User {
 
     // Пустой конструктор обязателен для JPA
     public User() {}
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = OffsetDateTime.now();
+        }
+    }
 
     // Геттеры и сеттеры (можешь сгенерировать через Alt+Insert в IDEA)
     public Long getId() { return id; }

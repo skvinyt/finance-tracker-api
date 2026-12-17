@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.finance_tracker.dto.TransferRequest;
 import com.example.finance_tracker.service.TransferService;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/transfers")
@@ -20,7 +21,7 @@ public class TransferController {
     }
 
     @PostMapping
-    public ResponseEntity<String> transfer(@RequestBody TransferRequest request) {
+    public ResponseEntity<String> transfer(@Valid @RequestBody TransferRequest request) {
         transferService.transfer(request);
         return ResponseEntity.ok("Перевод выполнен успешно");
     }

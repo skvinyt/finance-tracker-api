@@ -6,6 +6,7 @@ import com.example.finance_tracker.entity.TransactionType;
 import com.example.finance_tracker.repository.TransactionRepository;
 import com.example.finance_tracker.strategy.ReportStrategy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,6 +27,7 @@ public class ReportService {
                 .collect(Collectors.toMap(ReportStrategy::getReportType, s -> s));
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> generateReport(String reportType) {
         ReportStrategy strategy = strategies.get(reportType);
         if (strategy == null) {
@@ -36,6 +38,7 @@ public class ReportService {
         return strategy.generateReport(transactions);
     }
 
+    @Transactional(readOnly = true)
     public List<TransactionDto> findTop3Expenses() {
         List<Transaction> allTransactions = transactionRepository.findAll();
 
